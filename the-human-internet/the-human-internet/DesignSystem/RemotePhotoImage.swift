@@ -174,6 +174,7 @@ struct RemotePhotoImage: View {
             let key = loadKey
             let photoID = photo.id
             let userID = photo.userID
+            let version = photo.editVersion
             let maxPixelSize = wanted.maxPixelSize
 
             // A photo that's still uploading (or just resumed after a
@@ -186,14 +187,14 @@ struct RemotePhotoImage: View {
                 return
             }
             if usesLocalCopy,
-               let stored = await Self.decoded({ LocalPhotoStore.data(photoID: photoID, userID: userID) }, maxPixelSize: maxPixelSize) {
+               let stored = await Self.decoded({ LocalPhotoStore.data(photoID: photoID, userID: userID, version: version) }, maxPixelSize: maxPixelSize) {
                 cacheAndSet(stored, for: key, at: wanted)
                 return
             }
             do {
                 let data = try await PhotoRepository.downloadImage(path: photo.storagePath)
                 if usesLocalCopy, !Task.isCancelled {
-                    LocalPhotoStore.store(data, photoID: photoID, userID: userID)
+                    LocalPhotoStore.store(data, photoID: photoID, userID: userID, version: version)
                 }
                 cacheAndSet(await Self.decoded({ data }, maxPixelSize: maxPixelSize), for: key, at: wanted)
             } catch {

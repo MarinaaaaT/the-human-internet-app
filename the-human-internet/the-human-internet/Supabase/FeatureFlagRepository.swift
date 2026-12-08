@@ -51,6 +51,11 @@ enum FeatureFlagKey {
     /// it via `public_feature_flag_enabled`) — set it only once a commercial
     /// licence is bought and the paid files have replaced the free ones.
     static let neueFont = "neue_font"
+    /// Whether photo detail offers **Edit** — colour adjustments to the
+    /// user's own photos, signed server-side as a `c2pa.color_adjustments`
+    /// action. The developer menu's "Edit Mode". Read by the app only; the
+    /// backend serves an edit whenever asked. See `PhotoEditSession`.
+    static let editMode = "edit_mode"
 
     /// What a flag falls back to when the server has nothing this build can
     /// use: the row is missing, the flags never loaded, or the audience is a
@@ -82,6 +87,10 @@ enum FeatureFlagKey {
         // Inter Display is bundled and always works; the files this flag
         // fetches are licence-restricted.
         case neueFont: return .off
+        // Saving an edit needs the `photos.adjustments` column and the
+        // signer's edit pipeline; a build that can't read the flag offers no
+        // editor rather than one that might fail to save.
+        case editMode: return .off
         default: return .off
         }
     }

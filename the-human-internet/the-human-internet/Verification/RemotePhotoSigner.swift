@@ -13,6 +13,10 @@ enum RemotePhotoSignerError: Error {
     /// the body as-is. What came back is then the *raw* capture, signed, with
     /// no watermark, and must never be uploaded as the shared photo.
     case capturePipelineNotConfirmed
+    /// `sign-photo` answered an edit request without confirming it ran the
+    /// edit pipeline — a backend that predates it, which would have tried to
+    /// sign the request's JSON as a photo.
+    case editPipelineNotConfirmed
 }
 
 /// The only C2PA signer, with the signing key never touching this device:
@@ -27,6 +31,11 @@ enum RemotePhotoSignerError: Error {
 ///   the watermarked photo.
 /// - `sign` — Photo Fingerprint off: the raw capture, signed as-is as a
 ///   `digitalCapture`, with no mark.
+/// - `signEdit` — the editor's Save: no photo goes up at all, only which
+///   photo and its `PhotoAdjustments`. The server makes the photo again from
+///   its signed capture with those applied, burns the mark in, and signs it
+///   with the capture as its parent ingredient and a
+///   `c2pa.color_adjustments` action.
 ///
 /// Each request carries an App Attest assertion over the exact bytes sent,
 /// when this device can produce one — see `AppAttestService`.
@@ -39,6 +48,11 @@ enum RemotePhotoSigner {
     /// Names the photo so `sign-photo` can file its signed capture under the
     /// same `{user_id}/{photo_id}.jpg` path the photo itself uses.
     static let photoIDHeader = "X-Photo-Id"
+    /// Request header opting into the edit pipeline, echoed back by a backend
+    /// that ran it. Mirrored in `sign-photo` as `EDIT_PIPELINE_HEADER` /
+    /// `EDIT_PIPELINE`.
+    static let editPipelineHeader = "X-Edit-Pipeline"
+    static let editPipeline = "adjust-v1"
 
     /// `sign-photo`'s answers meaning "the key you attested with is no good":
     /// unknown to the server, or its assertion didn't verify. Either way the
@@ -77,6 +91,38 @@ enum RemotePhotoSigner {
 
             guard !signedData.isEmpty else { throw RemotePhotoSignerError.emptyResponse }
             return signedData
+        }
+    }
+
+    /// The body of an edit request — `_shared/editRequest.ts` in the backend.
+    /// The App Attest assertion is over exactly these bytes, so it covers the
+    /// photo and the values together.
+    static func editRequestBody(photoID: UUID, adjustments: PhotoAdjustments) throws -> Data {
+        struct Body: Encodable {
+            let photo_id: String
+            let adjustments: PhotoAdjustments
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(Body(photo_id: photoID.uuidString.lowercased(), adjustments: adjustments))
+    }
+
+    /// A photo's adjustments in, the edited photo — adjusted, marked and
+    /// signed from its capture — out. Throws `editPipelineNotConfirmed`
+    /// rather than return anything from a backend that didn't make the edit.
+    static func signEdit(photoID: UUID, adjustments: PhotoAdjustments) async throws -> Data {
+        let body = try editRequestBody(photoID: photoID, adjustments: adjustments)
+        return try await retryingOnStaleKey {
+            let headers = await AppAttestService.shared.headers(attesting: body)
+                .merging([editPipelineHeader: editPipeline]) { attestation, _ in attestation }
+            let (data, pipeline): (Data, String?) = try await supabase.functions.invoke(
+                "sign-photo",
+                options: FunctionInvokeOptions(headers: headers, body: body)
+            ) { body, response in (body, response.value(forHTTPHeaderField: editPipelineHeader)) }
+
+            guard pipeline == editPipeline else { throw RemotePhotoSignerError.editPipelineNotConfirmed }
+            guard !data.isEmpty else { throw RemotePhotoSignerError.emptyResponse }
+            return data
         }
     }
 

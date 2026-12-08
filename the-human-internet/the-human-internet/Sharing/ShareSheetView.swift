@@ -261,7 +261,7 @@ struct ShareSheetView: View {
             return local
         }
         // Only ever opened from photo detail, on the user's own photo.
-        if let stored = LocalPhotoStore.data(photoID: photo.id, userID: photo.userID) {
+        if let stored = LocalPhotoStore.data(photoID: photo.id, userID: photo.userID, version: photo.editVersion) {
             return stored
         }
         return try await PhotoRepository.downloadImage(path: photo.storagePath)

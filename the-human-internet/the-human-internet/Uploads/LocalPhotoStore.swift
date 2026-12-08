@@ -23,6 +23,14 @@ import Foundation
 /// The verification page doesn't: it shows what everyone else is shown, so
 /// it always loads from Storage.
 ///
+/// **One file per version of a photo.** A photo saved from the editor moves
+/// to a new storage path (`VerifiedPhoto.editedStoragePath`), and its copy
+/// here is named for that version, so a device holding the photo as it was
+/// misses and downloads the edit instead of showing the old one forever.
+/// `version` is `VerifiedPhoto.editVersion`: `nil` for the photo as first
+/// uploaded. Older versions go when the editor saves on this device
+/// (`replaceAll`), when the photo is deleted, or by eviction.
+///
 /// A cache, not a source of truth. It lives in Caches, which iOS may empty
 /// when the device runs low on space, and anything missing just downloads
 /// again — unlike `PendingUploads/`, losing it loses nothing.
@@ -43,16 +51,16 @@ enum LocalPhotoStore {
     /// The photo's bytes, or `nil` if this device doesn't have them. Reads
     /// synchronously, so call it off the main thread where it matters.
     /// Counts as opening the photo, for eviction.
-    static func data(photoID: UUID, userID: UUID) -> Data? {
-        let url = fileURL(photoID: photoID, userID: userID)
+    static func data(photoID: UUID, userID: UUID, version: Int64? = nil) -> Data? {
+        let url = fileURL(photoID: photoID, userID: userID, version: version)
         guard let data = try? Data(contentsOf: url) else { return nil }
         markUsed(url)
         return data
     }
 
     /// Keeps a copy of a photo just downloaded from Storage.
-    static func store(_ data: Data, photoID: UUID, userID: UUID) {
-        let url = fileURL(photoID: photoID, userID: userID)
+    static func store(_ data: Data, photoID: UUID, userID: UUID, version: Int64? = nil) {
+        let url = fileURL(photoID: photoID, userID: userID, version: version)
         queue.async {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
@@ -81,13 +89,31 @@ enum LocalPhotoStore {
         queue.async { trim() }
     }
 
+    /// Keeps `data` as the photo's only copy: every other version of it goes.
+    /// The editor's save, which has the edited bytes in hand already.
+    static func replaceAll(with data: Data, photoID: UUID, userID: UUID, version: Int64?) {
+        remove(photoID: photoID)
+        // Queued behind the removal, so it can't be swept up by it.
+        store(data, photoID: photoID, userID: userID, version: version)
+    }
+
     /// Called when a photo is deleted, so it can't be shown again from here.
+    /// Every version of it.
     static func remove(photoID: UUID) {
         queue.async {
             for directory in userDirectories() {
-                try? FileManager.default.removeItem(at: directory.appendingPathComponent(fileName(for: photoID)))
+                let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+                for file in files where isVersion(file.lastPathComponent, of: photoID) {
+                    try? FileManager.default.removeItem(at: file)
+                }
             }
         }
+    }
+
+    /// Whether `fileName` is one of `fileName(for:version:)`'s, for `photoID`.
+    static func isVersion(_ fileName: String, of photoID: UUID) -> Bool {
+        let id = photoID.uuidString.lowercased()
+        return fileName == "\(id).jpg" || (fileName.hasPrefix("\(id)-e") && fileName.hasSuffix(".jpg"))
     }
 
     /// Deletes every user's copies but `userID`'s — or everyone's, when
@@ -122,21 +148,24 @@ enum LocalPhotoStore {
         return evicted
     }
 
-    /// `{user_id}/{photo_id}.jpg`, both lowercased — the same shape as the
-    /// photo's storage path, but built from the ids rather than read from the
-    /// row, so a stored path can never point a write outside this folder.
-    static func fileURL(photoID: UUID, userID: UUID) -> URL {
+    /// `{user_id}/{photo_id}.jpg`, or `{user_id}/{photo_id}-e{version}.jpg`
+    /// for an edit, both ids lowercased — the same shape as the photo's
+    /// storage path, but built from the ids and a number rather than read
+    /// from the row, so a stored path can never point a write outside this
+    /// folder.
+    static func fileURL(photoID: UUID, userID: UUID, version: Int64? = nil) -> URL {
         root
             .appendingPathComponent(directoryName(for: userID), isDirectory: true)
-            .appendingPathComponent(fileName(for: photoID))
+            .appendingPathComponent(fileName(for: photoID, version: version))
     }
 
     private static func directoryName(for userID: UUID) -> String {
         userID.uuidString.lowercased()
     }
 
-    private static func fileName(for photoID: UUID) -> String {
-        "\(photoID.uuidString.lowercased()).jpg"
+    private static func fileName(for photoID: UUID, version: Int64? = nil) -> String {
+        let id = photoID.uuidString.lowercased()
+        return version.map { "\(id)-e\($0).jpg" } ?? "\(id).jpg"
     }
 
     private static func userDirectories() -> [URL] {
