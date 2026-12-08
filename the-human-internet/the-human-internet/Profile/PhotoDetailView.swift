@@ -30,6 +30,18 @@ struct PhotoDetailView: View {
     @State private var isDeleting = false
     @State private var deleteError: String?
 
+    /// Edit mode, as Photos' editor: set while the open photo is being
+    /// edited. The pager, Preview, Share and delete step aside for the
+    /// preview and the edit controls; back becomes cancel, delete becomes
+    /// save, and Edit becomes undo. Behind the `edit_mode` flag.
+    @State private var editSession: PhotoEditSession?
+    @State private var showDiscardConfirmation = false
+    @State private var editSaveError: String?
+    /// Press and hold the photo while editing to see it unedited.
+    @State private var isShowingUnedited = false
+
+    private var isEditing: Bool { editSession != nil }
+
     init(photo: VerifiedPhoto) {
         _currentPhotoID = State(initialValue: photo.id)
     }
@@ -57,6 +69,8 @@ struct PhotoDetailView: View {
             // a reader that keeps to the safe area, since one that ignores
             // it reads them all as zero.
             GeometryReader { proxy in
+                // Kept underneath while editing, rather than torn down, so
+                // the pager is exactly where it was when editing ends.
                 TabView(selection: $currentPhotoID) {
                     ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
                         page(
@@ -70,37 +84,93 @@ struct PhotoDetailView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .ignoresSafeArea()
+                .opacity(isEditing ? 0 : 1)
+                .allowsHitTesting(!isEditing)
+            }
+            .overlay {
+                if let editSession {
+                    editCanvas(editSession)
+                        .transition(.opacity)
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack(spacing: DesignTokens.Space.s3) {
-                    SecondaryButton(title: "Preview") { showPreviewSheet = true }
-                    PrimaryButton(title: "Share") { showShareSheet = true }
+                // No big CTA while editing: the space under the photo is the
+                // edit area.
+                ZStack {
+                    if let editSession {
+                        PhotoEditControls(session: editSession)
+                            .padding(.bottom, DesignTokens.Space.s6)
+                            .transition(.opacity)
+                    } else {
+                        HStack(spacing: DesignTokens.Space.s3) {
+                            SecondaryButton(title: "Preview") { showPreviewSheet = true }
+                            PrimaryButton(title: "Share") { showShareSheet = true }
+                        }
+                        .disabled(currentPhoto == nil)
+                        .padding(.horizontal, DesignTokens.Space.s6)
+                        .padding(.bottom, DesignTokens.Space.s6)
+                        .fadesWhilePhotoZoomed(isZoomed)
+                        .transition(.opacity)
+                    }
                 }
-                .disabled(currentPhoto == nil)
-                .padding(.horizontal, DesignTokens.Space.s6)
-                .padding(.bottom, DesignTokens.Space.s6)
-                .fadesWhilePhotoZoomed(isZoomed)
             }
         }
+        .animation(.brandBase, value: isEditing)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         // Like Photos' one-up view: no tab bar for a zoomed photo to stop at.
         .toolbar(.hidden, for: .tabBar)
         // Nothing to draw over the photo once it zooms up under the bar.
         .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(isZoomed)
+        // Hiding it also stops the swipe back, which while editing would
+        // leave without asking about unsaved changes.
+        .navigationBarBackButtonHidden(isZoomed || isEditing)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showDeleteConfirmation = true
-                } label: {
-                    Image(systemName: "trash")
-                        .foregroundStyle(Theme.foreground)
+            if let editSession {
+                editToolbar(editSession)
+            } else {
+                // Edit sits where undo will, delete where save will.
+                if let currentPhoto, PhotoEditSession.canEdit(currentPhoto, appState: appState) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            editSession = PhotoEditSession(photo: currentPhoto)
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(Theme.foreground)
+                        }
+                        .accessibilityLabel("Edit photo")
+                        .disabled(isDeleting)
+                        .fadesWhilePhotoZoomed(isZoomed)
+                    }
                 }
-                .accessibilityLabel("Delete photo")
-                .disabled(isDeleting || currentPhoto == nil)
-                .fadesWhilePhotoZoomed(isZoomed)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showDeleteConfirmation = true
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(Theme.foreground)
+                    }
+                    .accessibilityLabel("Delete photo")
+                    .disabled(isDeleting || currentPhoto == nil)
+                    .fadesWhilePhotoZoomed(isZoomed)
+                }
             }
+        }
+        .confirmationDialog(
+            "Discard your changes?",
+            isPresented: $showDiscardConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Discard changes", role: .destructive) { editSession = nil }
+            Button("Keep editing", role: .cancel) {}
+        }
+        .alert(
+            "Couldn't save your edits",
+            isPresented: Binding(get: { editSaveError != nil }, set: { if !$0 { editSaveError = nil } })
+        ) {
+            Button("OK") { editSaveError = nil }
+        } message: {
+            Text(editSaveError ?? "Please try again.")
         }
         .confirmationDialog(
             "Delete this photo?",
@@ -157,6 +227,101 @@ struct PhotoDetailView: View {
             }
         }
     }
+
+    // MARK: Edit mode
+
+    /// Back (really cancel), then undo and save where Edit and delete were.
+    @ToolbarContentBuilder
+    private func editToolbar(_ session: PhotoEditSession) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                cancelEditing(session)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .foregroundStyle(Theme.foreground)
+            }
+            .accessibilityLabel("Cancel editing")
+            .disabled(session.isSaving)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                session.undo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .foregroundStyle(session.canUndo ? Theme.foreground : Theme.mutedForeground)
+            }
+            .accessibilityLabel("Undo")
+            .disabled(!session.canUndo || session.isSaving)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if session.isSaving {
+                ProgressView()
+                    .tint(Theme.foreground)
+                    .accessibilityLabel("Saving")
+            } else {
+                Button {
+                    saveEdits(session)
+                } label: {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Theme.foreground)
+                }
+                .accessibilityLabel("Save edits")
+                .disabled(!session.isReady && session.hasChanges)
+            }
+        }
+    }
+
+    /// The photo being edited: the live preview once its capture has loaded,
+    /// with the mark drawn where the signer will burn it in, and until then
+    /// the photo as it is. Press and hold to see it unedited.
+    private func editCanvas(_ session: PhotoEditSession) -> some View {
+        let rendered = isShowingUnedited ? (session.unedited ?? session.preview) : session.preview
+        return Group {
+            if let rendered {
+                LoadedPhoto(image: rendered.image, isProvisional: true, markColor: rendered.markColor)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg, style: .continuous))
+                    .onLongPressGesture(minimumDuration: 0, perform: {}, onPressingChanged: { isShowingUnedited = $0 })
+                    .accessibilityLabel("Photo")
+                    .accessibilityHint("Touch and hold to compare with the unedited photo.")
+            } else {
+                RemotePhotoImage(photo: session.photo, contentMode: .fit, usesLocalCopy: true)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg, style: .continuous))
+            }
+        }
+        .padding(.horizontal, DesignTokens.Space.s6)
+        .padding(.vertical, DesignTokens.Space.s3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.background)
+        .task { await session.load() }
+    }
+
+    private func cancelEditing(_ session: PhotoEditSession) {
+        if session.hasChanges {
+            showDiscardConfirmation = true
+        } else {
+            editSession = nil
+        }
+    }
+
+    /// Nothing changed: just leave. Otherwise the signer makes the edit, and
+    /// edit mode ends once it's published; on failure it stays, edits intact.
+    private func saveEdits(_ session: PhotoEditSession) {
+        guard session.hasChanges else {
+            editSession = nil
+            return
+        }
+        Task {
+            do {
+                _ = try await session.save(appState: appState)
+                if editSession === session { editSession = nil }
+            } catch {
+                editSaveError = "Please try again."
+                Log.photos.error("Saving an edit to \(session.photo.id, privacy: .public) failed: \(error, privacy: .public)")
+            }
+        }
+    }
+
+    // MARK: Pager
 
     /// Only pages inside the preload window get a `RemotePhotoImage`; the
     /// rest are empty until a swipe brings them close. That bounds memory at

@@ -111,6 +111,60 @@ enum PhotoRepository {
         try await supabase.storage.from("photos").download(path: path)
     }
 
+    /// The photo's signed capture, from `photo-originals` — what the editor
+    /// previews adjustments on, since it's what the signer will apply them
+    /// to. Owner-only by that bucket's policy. The path is derived from the
+    /// ids, as `sign-photo` derives it, not read from the row.
+    static func downloadOriginal(of photo: VerifiedPhoto) async throws -> Data {
+        try await supabase.storage.from(VerifiedPhoto.originalsBucket).download(path: originalPath(of: photo))
+    }
+
+    /// Publishes an edit: `imageData` (what `RemotePhotoSigner.signEdit`
+    /// returned) goes up as a new object, the row is pointed at it along
+    /// with the adjustments it was made with, and only then is the previous
+    /// object removed — so the verification link never points at nothing.
+    /// Removing it is best-effort, like the Storage half of `delete`: a
+    /// failure leaves an unreachable file, not a broken link.
+    ///
+    /// Returns the photo as it now is.
+    static func saveEdit(
+        of photo: VerifiedPhoto,
+        imageData: Data,
+        adjustments: PhotoAdjustments,
+        version: Int64 = Int64(Date.now.timeIntervalSince1970 * 1000)
+    ) async throws -> VerifiedPhoto {
+        var edited = photo
+        edited.storagePath = VerifiedPhoto.editedStoragePath(userID: photo.userID, photoID: photo.id, version: version)
+        edited.adjustments = adjustments.isIdentity ? nil : adjustments
+
+        try await supabase.storage
+            .from("photos")
+            .upload(edited.storagePath, data: imageData, options: FileOptions(contentType: "image/jpeg", upsert: true))
+
+        struct EditedRow: Encodable {
+            let storage_path: String
+            let adjustments: PhotoAdjustments?
+            // Written as an explicit null when there are none, rather than
+            // left out, so an edit back to nothing clears the column.
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(storage_path, forKey: .storage_path)
+                try container.encode(adjustments, forKey: .adjustments)
+            }
+            enum CodingKeys: String, CodingKey { case storage_path, adjustments }
+        }
+        try await supabase
+            .from("photos")
+            .update(EditedRow(storage_path: edited.storagePath, adjustments: edited.adjustments))
+            .eq("id", value: photo.id)
+            .execute()
+
+        if photo.storagePath != edited.storagePath {
+            try? await supabase.storage.from("photos").remove(paths: [photo.storagePath])
+        }
+        return edited
+    }
+
     /// Deletes the DB row first — that's what `fetch(photoID:)` (the
     /// verification page's lookup) depends on, so it's what actually kills
     /// the link. The Storage object cleanup after it is best-effort: a

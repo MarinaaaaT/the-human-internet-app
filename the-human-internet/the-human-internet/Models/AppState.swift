@@ -111,6 +111,12 @@ final class AppState {
         isAdmin && isEnabled(FeatureFlagKey.stripeIdentityTestMode)
     }
 
+    /// Whether photo detail offers Edit. See `PhotoEditSession.canEdit` for
+    /// which photos it's offered on.
+    var isEditModeEnabled: Bool {
+        isEnabled(FeatureFlagKey.editMode)
+    }
+
     /// The developer tools' "Skip C2PA verification" switch, as stored on
     /// *this device* — unlike the feature flags above it's never written to
     /// the server, so one admin testing with it can't change what another

@@ -547,6 +547,14 @@ struct VerifiedPhoto: Identifiable, Codable, Hashable {
     /// Optional with a default so rows and builds that predate it decode and
     /// encode unchanged (a `nil` is left out of the upsert entirely).
     var originalStoragePath: String? = nil
+    /// The colour adjustments the photo at `storagePath` was last saved
+    /// with, relative to its signed capture — what the editor opens at. `nil`
+    /// = never edited, or edited back to nothing. Claims nothing: the record
+    /// of what was done is the photo's C2PA manifest. See `PhotoAdjustments`.
+    ///
+    /// Optional with a default, like `originalStoragePath`, so a `nil` is left
+    /// out of an upsert and a project without the column is unaffected.
+    var adjustments: PhotoAdjustments? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -556,6 +564,7 @@ struct VerifiedPhoto: Identifiable, Codable, Hashable {
         case verificationDeepLink = "verification_deep_link"
         case shortCode = "short_code"
         case originalStoragePath = "original_storage_path"
+        case adjustments
     }
 
     /// Host of the public web verification page. Must stay in step with the
@@ -578,6 +587,36 @@ struct VerifiedPhoto: Identifiable, Codable, Hashable {
     /// upload, so the client stays consistent defensively.
     static func storagePath(userID: UUID, photoID: UUID) -> String {
         "\(userID.uuidString.lowercased())/\(photoID.uuidString.lowercased()).jpg"
+    }
+
+    /// Storage object path for a photo saved from the editor:
+    /// `{user_id}/{photo_id}-e{version}.jpg`.
+    ///
+    /// A new object per edit rather than overwriting `storagePath(userID:
+    /// photoID:)`, so nothing keyed by the path — `PhotoThumbnailCache`, the
+    /// website's signed links, `LocalPhotoStore` on the owner's other devices
+    /// — can go on showing the photo as it was. Same `{user_id}/` folder, so
+    /// the same Storage policies apply. `version` only has to grow: it's the
+    /// save time in milliseconds.
+    static func editedStoragePath(userID: UUID, photoID: UUID, version: Int64) -> String {
+        "\(userID.uuidString.lowercased())/\(photoID.uuidString.lowercased())-e\(version).jpg"
+    }
+
+    /// Which edit of this photo `storagePath` holds: `nil` for the photo as
+    /// first uploaded, otherwise `editedStoragePath`'s `version`. Parsed
+    /// strictly, so whatever a row's path says, only this photo's own id and
+    /// a number can come out of it.
+    var editVersion: Int64? {
+        Self.editVersion(storagePath: storagePath, photoID: id)
+    }
+
+    static func editVersion(storagePath: String, photoID: UUID) -> Int64? {
+        let fileName = storagePath.split(separator: "/").last.map(String.init) ?? ""
+        let prefix = "\(photoID.uuidString.lowercased())-e"
+        guard fileName.hasPrefix(prefix), fileName.hasSuffix(".jpg") else { return nil }
+        let digits = fileName.dropFirst(prefix.count).dropLast(".jpg".count)
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int64(digits)
     }
 
     /// Private bucket `sign-photo` writes each signed capture to. Mirrored in
@@ -626,6 +665,24 @@ struct VerifiedPhoto: Identifiable, Codable, Hashable {
 }
 
 extension VerifiedPhoto {
+    /// As synthesized, except `adjustments` can't fail the whole row: photos
+    /// are decoded during sign-in (`hydrate`), where a throw costs the
+    /// session, and an editor opening at zero is a far smaller loss. In an
+    /// extension so the memberwise initializer survives.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(UUID.self, forKey: .id),
+            userID: try container.decode(UUID.self, forKey: .userID),
+            storagePath: try container.decode(String.self, forKey: .storagePath),
+            capturedAt: try container.decode(Date.self, forKey: .capturedAt),
+            verificationDeepLink: try container.decode(String.self, forKey: .verificationDeepLink),
+            shortCode: try container.decode(String.self, forKey: .shortCode),
+            originalStoragePath: try container.decodeIfPresent(String.self, forKey: .originalStoragePath),
+            adjustments: (try? container.decodeIfPresent(PhotoAdjustments.self, forKey: .adjustments)) ?? nil
+        )
+    }
+
     /// The initializer every real (non-preview, non-test) photo goes through.
     ///
     /// `storagePath` and `verificationDeepLink` are derived rather than passed
