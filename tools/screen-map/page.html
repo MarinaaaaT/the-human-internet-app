@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen map</title>
+<meta name="claude:search" content="A map of every screen in the human internet iOS app, generated from the app's source code. Each screen appears as a phone screenshot in a tree that shows which screen opens which, as a tab, push, sheet, cover or deep link. Click a screen for its states, flags, dialogs, source file and links; screens are also listed by group below. Like a user-flow diagram or site map for an app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6b6b,#9a9a9a);--surface:light-dark(#f2f2f2,#1c1c1c);--line:light-dark(#d6d6d6,#3a3a3a);--canvas:light-dark(#f7f7f7,#121212);--hi:#2f6bff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:500 16px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+a{color:inherit}
+button,input{font:inherit;color:inherit}
+.band{padding-inline:max(4vw,16px)}
+header{padding-block:28px 20px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+.mark{color:var(--muted);margin:0 0 6px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;font-weight:500;letter-spacing:-.01em}
+.meta{color:var(--muted);margin:8px 0 0;max-width:70ch}
+.meta code{font:inherit;color:var(--ink)}
+.files{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted)}
+.files a{color:var(--ink)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-block:10px;border-top:1px solid var(--line)}
+.bar input{flex:1 1 220px;max-width:360px;height:44px;border:0;border-radius:22px;background:var(--surface);padding:0 18px;font-size:16px}
+.bar button,.chip{height:44px;min-width:44px;border:0;border-radius:22px;background:var(--surface);padding:0 16px;cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bar .hint{color:var(--muted);font-size:14px;margin-left:auto}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+#stage{position:relative;height:max(560px,calc(100vh - 210px));background:var(--canvas);overflow:hidden;touch-action:none;cursor:grab;border-block:1px solid var(--line)}
+#stage.drag{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#edges path{fill:none;stroke:var(--line);stroke-width:2}
+#edges path.cross{stroke-dasharray:6 6;opacity:.55}
+#edges path.dl{stroke-dasharray:2 5}
+#edges path.on{stroke:var(--ink);opacity:1}
+#edges text{font-size:13px;fill:var(--muted);paint-order:stroke;stroke:var(--canvas);stroke-width:5px;text-anchor:middle}
+#edges text.on{fill:var(--ink)}
+.node{position:absolute;width:150px;border:0;padding:0;background:none;text-align:left;cursor:pointer;border-radius:18px}
+.node .shot{display:block;width:150px;aspect-ratio:402/874;border-radius:18px;background:var(--bg);object-fit:cover;object-position:top;box-shadow:0 0 0 1px var(--line)}
+.node .ph{display:grid;place-items:center;text-align:center;color:var(--muted);font-size:13px;padding:12px}
+.node .nm{display:block;margin-top:8px;font-size:15px;line-height:1.25}
+.node .id{display:block;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.node.box{height:44px;border-radius:22px;background:var(--bg);box-shadow:0 0 0 1px var(--line);display:grid;place-items:center;text-align:center;font-size:15px}
+.node.sel .shot,.node.sel.box{box-shadow:0 0 0 3px var(--ink)}
+.node.dim{opacity:.25}
+#panel{position:absolute;top:12px;right:12px;bottom:12px;width:min(400px,calc(100% - 24px));background:var(--bg);border-radius:20px;box-shadow:0 10px 40px rgb(0 0 0 / .18);overflow:auto;padding:20px;display:none;cursor:auto}
+#panel.open{display:block}
+#panel h2{font-size:28px;line-height:1.1;margin:0 40px 4px 0;font-weight:500}
+#panel .sub{color:var(--muted);margin:0 0 14px;font-size:14px}
+#panel img{width:100%;border-radius:22px;box-shadow:0 0 0 1px var(--line);display:block;margin-bottom:16px}
+#panel h3{font-size:14px;color:var(--muted);font-weight:500;margin:18px 0 6px}
+#panel ul{list-style:none;margin:0;padding:0}
+#panel li{padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+#panel li button{border:0;background:none;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#panel .k{color:var(--muted)}
+#panel .close{position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:22px;border:0;background:var(--surface);cursor:pointer;font-size:20px}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{background:var(--surface);border-radius:12px;padding:2px 10px;font-size:14px}
+.tag.flag{background:color-mix(in srgb,var(--hi) 14%,transparent)}
+main{padding-block:32px 64px}
+main h2{font-size:28px;font-weight:500;margin:36px 0 14px}
+main h2:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:24px 18px}
+.card{border:0;background:none;padding:0;text-align:left;cursor:pointer}
+.card .shot{width:100%;aspect-ratio:402/874;border-radius:18px;background:var(--surface);object-fit:cover;object-position:top;display:block;box-shadow:0 0 0 1px var(--line)}
+.card .ph{display:grid;place-items:center;color:var(--muted);font-size:13px;text-align:center;padding:12px}
+.card b{display:block;font-weight:500;margin-top:8px;line-height:1.25}
+.card span{display:block;color:var(--muted);font-size:14px;line-height:1.35}
+.warn{margin-top:40px;color:var(--muted);font-size:14px}
+.warn summary{cursor:pointer}
+@media(max-width:700px){#panel{top:auto;left:8px;right:8px;width:auto;bottom:8px;max-height:70%}.bar .hint{display:none}}
+@media(prefers-reduced-motion:no-preference){#world.glide{transition:transform .35s ease}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div>
+    <p class="mark">the human internet</p>
+    <h1>Screen map</h1>
+    <p class="meta" id="meta">iOS app, read from its source at <code>{{COMMIT}}</code>.</p>
+  </div>
+  <div class="files"><a href="screen-map.json">screen-map.json</a><a href="screen-map.md">screen-map.md</a><a href="screen-map.mmd">Mermaid</a></div>
+</header>
+<div class="bar band" role="toolbar" aria-label="Map controls">
+  <input id="q" type="search" placeholder="Find a screen" aria-label="Find a screen" list="names">
+  <datalist id="names"></datalist>
+  <button id="fit" type="button">Fit</button>
+  <button id="out" type="button" aria-label="Zoom out">−</button>
+  <button id="in" type="button" aria-label="Zoom in">+</button>
+  <button id="cross" type="button" aria-pressed="true">Other ways in</button>
+  <span class="hint">Drag or scroll to move. Pinch or ⌘-scroll to zoom.</span>
+</div>
+<section id="stage" aria-label="Screen map">
+  <div id="world"><svg id="edges" aria-hidden="true"></svg></div>
+  <aside id="panel" aria-live="polite"></aside>
+</section>
+<main class="band" id="list"></main>
+
+<script>
+{
+const D = /*SCREEN_MAP_DATA*/null;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = Object.fromEntries(D.screens.map(s => [s.id, s]));
+const WORD = {root:'shows',tab:'tab',push:'push',sheet:'sheet',fullScreenCover:'cover',popover:'popover',inspector:'inspector',deeplink:'deep link',link:'link'};
+const word = l => (WORD[l.kind] || l.kind) + (l.kind === 'tab' && l.label ? ' · ' + l.label : '');
+const gen = D.generated || {};
+const when = gen.at ? new Date(gen.at).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) : '';
+$('meta').innerHTML = `iOS app, read from its source at <code>${esc((gen.commit||'').slice(0,7))}</code>${gen.commit_subject ? ' (' + esc(gen.commit_subject) + ')' : ''}${when ? ', ' + esc(when) : ''}. ${D.screens.filter(s=>!s.container).length} screens, ${D.links.length} links.`;
+$('names').innerHTML = D.screens.map(s => `<option value="${esc(s.name)}">`).join('');
+
+// ---- layout: a top-down tree, one parent per screen ----
+const W = 150, IMG = Math.round(W * 874 / 402), CARD = IMG + 54, PILL = 44, GX = 36, GY = 70;
+const kids = {};
+D.links.filter(l => l.tree).forEach(l => (kids[l.draw_from] ||= []).push(l));
+const ht = id => S[id].container ? PILL : CARD;
+const span = {};
+const measure = id => {
+  const c = kids[id] || [];
+  const w = c.reduce((a, l) => a + measure(l.to), 0) + GX * Math.max(0, c.length - 1);
+  return span[id] = Math.max(W, w);
+};
+const pos = {};
+const place = (id, x, y) => {
+  const c = kids[id] || [];
+  pos[id] = {x: x + span[id] / 2 - W / 2, y};
+  const inner = c.reduce((a, l) => a + span[l.to], 0) + GX * Math.max(0, c.length - 1);
+  let cx = x + (span[id] - inner) / 2;
+  for (const l of c) { place(l.to, cx, y + ht(id) + GY); cx += span[l.to] + GX; }
+};
+measure(D.root); place(D.root, 0, 0);
+let maxY = Math.max(...Object.keys(pos).map(id => pos[id].y + ht(id)));
+let lx = 0;
+for (const s of D.screens) if (!pos[s.id]) { pos[s.id] = {x: lx, y: maxY + GY * 2}; lx += W + GX; }
+const BW = Math.max(...Object.keys(pos).map(id => pos[id].x + W)) + 40;
+const BH = Math.max(...Object.keys(pos).map(id => pos[id].y + ht(id))) + 40;
+
+const thumb = (s, cls) => s.screenshot
+  ? `<img class="${cls}" src="${esc(s.screenshot)}" alt="" loading="lazy">`
+  : `<span class="${cls} ph">${esc(s.virtual ? 'No view of its own' : s.no_screenshot || 'No screenshot yet')}</span>`;
+
+const world = $('world'), svg = $('edges');
+world.style.width = BW + 'px'; world.style.height = BH + 'px';
+svg.setAttribute('width', BW); svg.setAttribute('height', BH);
+world.insertAdjacentHTML('beforeend', D.screens.map(s => {
+  const p = pos[s.id];
+  return s.container
+    ? `<button class="node box" data-id="${esc(s.id)}" style="left:${p.x}px;top:${p.y}px">${esc(s.name)}</button>`
+    : `<button class="node" data-id="${esc(s.id)}" style="left:${p.x}px;top:${p.y}px">${thumb(s, 'shot')}<span class="nm">${esc(s.name)}</span><span class="id">${esc(s.id)}</span></button>`;
+}).join(''));
+
+const edgeEls = [];
+const curve = (x1, y1, x2, y2) => `M${x1} ${y1}C${x1} ${y1 + GY * .6} ${x2} ${y2 - GY * .6} ${x2} ${y2}`;
+svg.innerHTML = D.links.map((l, i) => {
+  const a = pos[l.draw_from], b = pos[l.to];
+  if (!a || !b) return '';
+  const x1 = a.x + W / 2, y1 = a.y + ht(l.draw_from), x2 = b.x + W / 2, y2 = b.y;
+  if (l.tree) return `<path data-i="${i}" class="${l.kind === 'deeplink' ? 'dl' : ''}" d="${curve(x1, y1, x2, y2)}"/><text data-i="${i}" x="${x2}" y="${y2 - 10}">${esc(word(l))}</text>`;
+  const sx = a.x + W, sy = a.y + ht(l.draw_from) * .45, tx = b.x, ty = b.y + ht(l.to) * .3;
+  const dx = Math.max(80, Math.abs(tx - sx) * .4);
+  return `<path data-i="${i}" class="cross${l.kind === 'deeplink' ? ' dl' : ''}" d="M${sx} ${sy}C${sx + dx} ${sy} ${tx - dx} ${ty} ${tx} ${ty}"/>`;
+}).join('');
+svg.querySelectorAll('[data-i]').forEach(el => (edgeEls[el.dataset.i] ||= []).push(el));
+
+// ---- pan and zoom ----
+const stage = $('stage');
+let k = 1, tx = 0, ty = 0;
+const apply = glide => { world.classList.toggle('glide', !!glide); world.style.transform = `translate(${tx}px,${ty}px) scale(${k})`; };
+const zoomAt = (f, cx, cy) => { const nk = Math.min(2, Math.max(.08, k * f)); tx = cx - (cx - tx) * nk / k; ty = cy - (cy - ty) * nk / k; k = nk; apply(); };
+const fit = () => { const r = stage.getBoundingClientRect(); k = Math.min(1, Math.max(.08, Math.min(r.width / BW, r.height / BH) * .96)); tx = (r.width - BW * k) / 2; ty = 16; apply(true); };
+const center = id => {
+  const r = stage.getBoundingClientRect(), p = pos[id];
+  if (k < .45) k = .6;
+  const panel = $('panel').classList.contains('open') && r.width > 700 ? 412 : 0;
+  tx = (r.width - panel) / 2 - (p.x + W / 2) * k; ty = r.height * .3 - (p.y + ht(id) / 2) * k; apply(true);
+};
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * .01), e.clientX - r.left, e.clientY - r.top);
+  else { tx -= e.deltaX; ty -= e.deltaY; apply(); }
+}, {passive: false});
+const pts = new Map(); let moved = 0, pinch = 0;
+stage.addEventListener('pointerdown', e => {
+  if (e.target.closest('#panel')) return;
+  pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); moved = 0;
+  if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = Math.hypot(p.x - q.x, p.y - q.y); }
+});
+addEventListener('pointermove', e => {
+  const old = pts.get(e.pointerId); if (!old) return;
+  if (pts.size === 1) { tx += e.clientX - old.x; ty += e.clientY - old.y; moved += Math.abs(e.clientX - old.x) + Math.abs(e.clientY - old.y); if (moved > 4) { stage.classList.add('drag'); if (!stage.hasPointerCapture(e.pointerId)) stage.setPointerCapture(e.pointerId); } apply(); }
+  pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pts.size === 2) {
+    const [p, q] = [...pts.values()], d = Math.hypot(p.x - q.x, p.y - q.y), r = stage.getBoundingClientRect();
+    if (pinch) zoomAt(d / pinch, (p.x + q.x) / 2 - r.left, (p.y + q.y) / 2 - r.top);
+    pinch = d; moved = 99;
+  }
+});
+const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; stage.classList.remove('drag'); };
+addEventListener('pointerup', up); addEventListener('pointercancel', up);
+$('fit').onclick = fit;
+$('in').onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); };
+$('out').onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(.8, r.width / 2, r.height / 2); };
+let showCross = true;
+$('cross').onclick = () => { showCross = !showCross; $('cross').setAttribute('aria-pressed', showCross); paint(); };
+
+// ---- selection and the detail panel ----
+let sel = null;
+const linkLi = (l, otherId, dir) => {
+  const o = S[otherId];
+  const extra = [l.trigger && 'Tap: ' + l.trigger, l.condition && 'When: ' + l.condition].filter(Boolean);
+  const code = l.code_condition && l.code_condition !== l.condition ? `<br><span class="k">Code: <code>${esc(l.code_condition)}</code></span>` : '';
+  return `<li>${dir} <button data-go="${esc(otherId)}">${esc(o.name)}</button> <span class="k">${esc(word(l))}</span>${extra.map(x => `<br>${esc(x)}`).join('')}${code}</li>`;
+};
+const srcLink = (file, line) => file && gen.repo_blob_url ? `<a href="${esc(gen.repo_blob_url)}/${esc(file)}#L${esc(line)}">${esc(file.replace(/^the-human-internet\/the-human-internet\//, ''))}:${esc(line)}</a>` : esc(file || '');
+const panelHTML = s => {
+  const ins = D.links.filter(l => l.to === s.id), outs = D.links.filter(l => l.from === s.id);
+  const sec = (t, body) => body ? `<h3>${t}</h3>${body}` : '';
+  return `<button class="close" id="close" aria-label="Close">×</button>
+  <h2>${esc(s.name)}</h2>
+  <p class="sub">${esc(s.group)} · <code>${esc(s.id)}</code>${s.container ? ' · decides what shows, no UI of its own' : ''}</p>
+  ${s.screenshot ? `<img src="${esc(s.screenshot)}" alt="Screenshot of ${esc(s.name)}">` : ''}
+  ${s.shot_note ? `<p class="sub">${esc(s.shot_note)}</p>` : ''}
+  ${s.note ? `<p>${esc(s.note)}</p>` : ''}
+  ${sec('States', s.states.length ? `<ul>${s.states.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '')}
+  ${sec('Flags', s.flags.length ? `<div class="tags">${s.flags.map(f => `<span class="tag flag">${esc(f)}</span>`).join('')}</div>` : '')}
+  ${sec('Opened from', ins.length ? `<ul>${ins.map(l => linkLi(l, l.from, '')).join('')}</ul>` : '')}
+  ${sec('Opens', outs.length ? `<ul>${outs.map(l => linkLi(l, l.to, '')).join('')}</ul>` : '')}
+  ${sec('Dialogs', s.dialogs.length ? `<ul>${s.dialogs.map(d => `<li>${esc(d.title || '(untitled)')} <span class="k">${esc(d.kind)}</span></li>`).join('')}</ul>` : '')}
+  ${sec('Same screen elsewhere', Object.keys(s.same_as).length ? `<ul>${Object.entries(s.same_as).map(([p, v]) => `<li>${esc(p)}: <code>${esc(v)}</code></li>`).join('')}</ul>` : '')}
+  ${sec('Source', s.source ? `<p>${srcLink(s.source, s.line)}${s.previews.length ? `<br><span class="k">Previews: ${esc(s.previews.join(', '))}</span>` : ''}</p>` : '')}`;
+};
+const paint = () => {
+  const near = new Set(sel ? [sel] : []);
+  D.links.forEach((l, i) => {
+    const on = sel && (l.from === sel || l.to === sel || l.draw_from === sel);
+    if (on) { near.add(l.from); near.add(l.to); }
+    (edgeEls[i] || []).forEach(el => {
+      el.classList.toggle('on', !!on);
+      if (!l.tree) el.style.display = showCross || on ? '' : 'none';
+    });
+  });
+  document.querySelectorAll('.node').forEach(n => {
+    n.classList.toggle('sel', n.dataset.id === sel);
+    n.classList.toggle('dim', !!sel && !near.has(n.dataset.id));
+  });
+};
+const select = (id, opts = {}) => {
+  sel = id && S[id] ? id : null;
+  const panel = $('panel');
+  panel.classList.toggle('open', !!sel);
+  panel.innerHTML = sel ? panelHTML(S[sel]) : '';
+  panel.scrollTop = 0;
+  if (sel && opts.center) center(sel);
+  if (opts.hash !== false) history.replaceState(null, '', sel ? '#' + sel : location.pathname + location.search);
+  paint();
+};
+world.addEventListener('click', e => { const n = e.target.closest('.node'); if (n && moved < 5) select(n.dataset.id); });
+stage.addEventListener('click', e => { if (moved < 5 && !e.target.closest('.node,#panel')) select(null); });
+$('panel').addEventListener('click', e => {
+  if (e.target.closest('#close')) return select(null);
+  const go = e.target.closest('[data-go]'); if (go) select(go.dataset.go, {center: true});
+});
+addEventListener('keydown', e => {
+  if (e.target.matches('input')) return;
+  if (e.key === 'Escape') select(null);
+  if (e.key === '+' || e.key === '=') $('in').click();
+  if (e.key === '-') $('out').click();
+});
+const find = () => {
+  const q = $('q').value.trim().toLowerCase(); if (!q) return;
+  const hit = D.screens.find(s => s.name.toLowerCase() === q || s.id.toLowerCase() === q)
+    || D.screens.find(s => (s.name + ' ' + s.id).toLowerCase().includes(q));
+  if (hit) select(hit.id, {center: true});
+};
+$('q').addEventListener('change', find);
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') find(); });
+
+// ---- every screen, by group ----
+const groups = [];
+const walk = id => { const g = S[id].group; if (!groups.includes(g)) groups.push(g); (kids[id] || []).forEach(l => walk(l.to)); };
+walk(D.root); D.screens.forEach(s => groups.includes(s.group) || groups.push(s.group));
+const fromText = s => {
+  const l = D.links.find(x => x.to === s.id && x.tree) || D.links.find(x => x.to === s.id);
+  return l ? `${word(l)} from ${S[l.from].name}` : 'Where the app starts';
+};
+const treeOrder = [];
+const walk2 = id => { treeOrder.push(id); (kids[id] || []).forEach(l => walk2(l.to)); };
+walk2(D.root); D.screens.forEach(s => treeOrder.includes(s.id) || treeOrder.push(s.id));
+$('list').innerHTML = groups.map(g => {
+  const items = treeOrder.map(id => S[id]).filter(s => s.group === g && !s.container);
+  if (!items.length) return '';
+  return `<h2>${esc(g)}</h2><div class="grid">${items.map(s => `<button class="card" data-id="${esc(s.id)}">${thumb(s, 'shot')}<b>${esc(s.name)}</b><span>${esc(fromText(s))}</span></button>`).join('')}</div>`;
+}).join('') + (D.warnings && D.warnings.length ? `<details class="warn"><summary>${D.warnings.length} build warning${D.warnings.length > 1 ? 's' : ''}</summary><ul>${D.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : '');
+$('list').addEventListener('click', e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  stage.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  select(c.dataset.id, {center: true});
+});
+
+addEventListener('claude:export', e => e.detail.setRows('#list', D.screens.filter(s => !s.container).map(s => ({
+  Screen: s.name, Type: s.id, Group: s.group, 'Opened from': D.links.filter(l => l.to === s.id).map(l => `${S[l.from].name} (${word(l)})`).join('; '),
+  Opens: D.links.filter(l => l.from === s.id).map(l => `${S[l.to].name} (${word(l)})`).join('; '), States: s.states.join('; '), Source: s.source ? `${s.source}:${s.line}` : '',
+}))));
+
+const fromHash = () => { const id = decodeURIComponent(location.hash.slice(1)); if (S[id]) { select(id, {center: true, hash: false}); } };
+fit();
+const ro = new ResizeObserver(() => { if (!sel) fit(); });
+ro.observe(stage);
+addEventListener('hashchange', fromHash);
+fromHash();
+}
+</script>
+</body>
+</html>
