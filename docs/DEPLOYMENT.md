@@ -109,7 +109,17 @@ Connect rejects a duplicate build number outright.
 One consequence worth knowing: **re-running a failed workflow reuses its run
 number.** If a run got as far as uploading and then failed, re-running it
 uploads a duplicate build number and Apple rejects it. Push a new commit
-instead. `MARKETING_VERSION` (the user-visible `1.0`) is still edited by hand.
+instead.
+
+`MARKETING_VERSION` (the user-visible version, `1.1` today) is still edited by
+hand, in all six places it appears in `project.pbxproj`. **Once Apple approves
+a version, raise it before the next build.** App Store Connect closes an
+approved version's "train", and every later upload under it fails validation
+with a 409 — `Invalid Pre-Release Train. The train version '1.0' is closed for
+new build submissions` — however new its build number. That's what happened to
+build 58 on 2026-12-19, after 1.0 was approved: the photo-editing build was
+rejected until the version went to `1.1`. A minor bump for a new feature, a
+patch bump (`1.1.1`) for fixes only.
 
 ## Secrets
 
