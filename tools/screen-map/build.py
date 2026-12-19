@@ -39,6 +39,8 @@ import render  # noqa: E402
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 IOS_SOURCE = os.path.join(REPO, "the-human-internet", "the-human-internet")
 NOTES = os.path.join(HERE, "screen-map.notes.yml")
+# The other platforms' maps, for "Same screen elsewhere" links: platform -> (label, URL).
+OTHER_MAPS = {"web": ("Website", "https://marinaaaat.github.io/the-human-internet/")}
 GITHUB_BLOB = "https://github.com/MarinaaaaT/the-human-internet-app/blob"
 SOURCE_PREFIX = "the-human-internet/the-human-internet/"
 
@@ -245,6 +247,7 @@ def main():
         "commit": commit,
         "commit_subject": git("log", "-1", "--format=%s", commit) if commit else None,
         "repo_blob_url": f"{GITHUB_BLOB}/{commit}" if commit else None,
+        "other_maps": {k: {"label": v[0], "url": v[1]} for k, v in OTHER_MAPS.items()},
     }
 
     shots = {}

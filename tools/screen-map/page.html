@@ -84,7 +84,7 @@ main h2:first-child{margin-top:0}
     <h1>Screen map</h1>
     <p class="meta" id="meta">iOS app, read from its source at <code>{{COMMIT}}</code>.</p>
   </div>
-  <div class="files"><a href="screen-map.json">screen-map.json</a><a href="screen-map.md">screen-map.md</a><a href="screen-map.mmd">Mermaid</a></div>
+  <div class="files"><a href="screen-map.json">screen-map.json</a><a href="screen-map.md">screen-map.md</a><a href="screen-map.mmd">Mermaid</a><span id="other-maps"></span></div>
 </header>
 <div class="bar band" role="toolbar" aria-label="Map controls">
   <input id="q" type="search" placeholder="Find a screen" aria-label="Find a screen" list="names">
@@ -217,6 +217,14 @@ const linkLi = (l, otherId, dir) => {
   const code = l.code_condition && l.code_condition !== l.condition ? `<br><span class="k">Code: <code>${esc(l.code_condition)}</code></span>` : '';
   return `<li>${dir} <button data-go="${esc(otherId)}">${esc(o.name)}</button> <span class="k">${esc(word(l))}</span>${extra.map(x => `<br>${esc(x)}`).join('')}${code}</li>`;
 };
+// A screen on another platform's map: a route ("/[photoId]") becomes that
+// map's id for it ("photoId"), a type name is its id already.
+$('other-maps').innerHTML = Object.values(gen.other_maps || {}).map(m => `<a href="${esc(m.url)}">${esc(m.label)} map</a>`).join('');
+const otherId = v => v === '/' ? 'home' : v.startsWith('/') ? v.slice(1).replace(/\[\.{0,3}(\w+)\]/g, '$1').replace(/[^A-Za-z0-9]+/g, '-') : v;
+const otherLink = (p, v) => {
+  const m = (gen.other_maps || {})[p];
+  return m ? `${esc(m.label)}: <a href="${esc(m.url)}#${esc(otherId(v))}"><code>${esc(v)}</code></a>` : `${esc(p)}: <code>${esc(v)}</code>`;
+};
 const srcLink = (file, line) => file && gen.repo_blob_url ? `<a href="${esc(gen.repo_blob_url)}/${esc(file)}#L${esc(line)}">${esc(file.replace(/^the-human-internet\/the-human-internet\//, ''))}:${esc(line)}</a>` : esc(file || '');
 const panelHTML = s => {
   const ins = D.links.filter(l => l.to === s.id), outs = D.links.filter(l => l.from === s.id);
@@ -232,7 +240,7 @@ const panelHTML = s => {
   ${sec('Opened from', ins.length ? `<ul>${ins.map(l => linkLi(l, l.from, '')).join('')}</ul>` : '')}
   ${sec('Opens', outs.length ? `<ul>${outs.map(l => linkLi(l, l.to, '')).join('')}</ul>` : '')}
   ${sec('Dialogs', s.dialogs.length ? `<ul>${s.dialogs.map(d => `<li>${esc(d.title || '(untitled)')} <span class="k">${esc(d.kind)}</span></li>`).join('')}</ul>` : '')}
-  ${sec('Same screen elsewhere', Object.keys(s.same_as).length ? `<ul>${Object.entries(s.same_as).map(([p, v]) => `<li>${esc(p)}: <code>${esc(v)}</code></li>`).join('')}</ul>` : '')}
+  ${sec('Same screen elsewhere', Object.keys(s.same_as).length ? `<ul>${Object.entries(s.same_as).map(([p, v]) => `<li>${otherLink(p, v)}</li>`).join('')}</ul>` : '')}
   ${sec('Source', s.source ? `<p>${srcLink(s.source, s.line)}${s.previews.length ? `<br><span class="k">Previews: ${esc(s.previews.join(', '))}</span>` : ''}</p>` : '')}`;
 };
 const paint = () => {
