@@ -1,0 +1,302 @@
+# Hand-written facts about the screen map: what the extractor can't read
+# from the code. `build.py` merges this into screen-map.json and warns about
+# any entry that names a screen or link that no longer exists.
+#
+# Keys are Swift type names (the screen ids in screen-map.json).
+#
+# Per screen, all optional:
+#   name       What people call it. Defaults to the type name, split up.
+#   group      Which part of the app it belongs to. Screens are laid out by
+#              group in the map.
+#   container  true for a view that only decides what else is on screen
+#              (RootView, the tab bar, the onboarding coordinator). Drawn
+#              as a small label, not a screenshot.
+#   sequence   For a container whose pushes run in a fixed order: that order.
+#              The map draws them as a chain.
+#   parent     Where to draw it when several screens open it (the map is
+#              drawn as a tree; the other ways in show as dashed links).
+#   order      For a container: the order to draw its children in.
+#   states     Distinct looks of the one screen worth wireframing.
+#   flags      Feature flags that change it.
+#   same_as    The same screen on other platforms: {web: "/route",
+#              android: "ComposableName"}.
+#   note       One or two sentences of context.
+#   shot_note  A caveat shown beside its screenshot.
+#   no_screenshot  Why it has none (system UI, a web page): silences the warning.
+#   virtual    true for a screen with no view type of its own (Loading).
+#
+# Links: `match` picks extractor links by any of from / to / kind; the other
+# keys are merged into every link it matches (`condition` replaces the code
+# condition with plain words). `add` declares a link the code can't show.
+
+screens:
+  RootView:
+    name: App launch
+    group: Root
+    container: true
+    order: [Loading, FaceIDGateView, OnboardingFlowView, MainTabView]
+    note: Picks one of these to fill the screen, top to bottom. Also handles the thehumaninternet:// links.
+
+  Loading:
+    name: Loading
+    group: Root
+    virtual: true
+    note: A spinner while the stored session is restored, or while the demo link signs in.
+
+  FaceIDGateView:
+    name: Face ID gate
+    group: Root
+    note: Every cold launch into a signed-in account. Nothing of the account shows until Face ID passes.
+    states:
+      - Are you still there? (asking or cancelled)
+      - Didn't match
+      - Locked out
+      - Face ID not set up
+      - Refused for this app (Open Settings)
+      - No biometric hardware (Log out only)
+
+  OnboardingFlowView:
+    name: Onboarding
+    group: Onboarding
+    container: true
+    sequence: [WelcomeView, ProfileSetupView, IdentityVerificationView, WelcomeHumanView]
+    note: Owns the onboarding NavigationStack. Progress is saved after every step, so a relaunch resumes where it left off.
+
+  WelcomeView:
+    name: Welcome
+    group: Onboarding
+    note: Sign in with Apple, followed by the system Face ID prompt.
+
+  ProfileSetupView:
+    name: Choose a username
+    group: Onboarding
+
+  IdentityVerificationView:
+    name: Verify your identity
+    group: Onboarding
+    flags: [identity_verification_onboarding, identity_verification_settings, stripe_identity_test_mode]
+    note: Optional. Skip (onboarding) or Not now (Settings). Opens Stripe's hosted flow.
+
+  StripeIdentityWebView:
+    name: Stripe Identity
+    group: Onboarding
+    note: Stripe's hosted document and selfie check in a web view. Not our UI.
+    no_screenshot: Stripe's web page
+
+  WelcomeHumanView:
+    name: Welcome, human
+    group: Onboarding
+    note: Last onboarding step. Invites the first photo.
+
+  MainTabView:
+    name: Tab bar
+    group: Main
+    container: true
+
+  CameraCaptureView:
+    name: Camera
+    group: Camera
+    states:
+      - Live preview
+      - Camera permission denied
+      - No camera available
+    shot_note: The Simulator has no camera, so the screenshot shows the camera-access-off state.
+
+  CongratsSheetView:
+    name: First photo congrats
+    group: Camera
+
+  ProfileView:
+    name: Gallery
+    group: Gallery
+    states:
+      - Photo grid
+      - Empty
+      - Multi-select (long-press)
+      - Pending / failed uploads banner
+
+  PhotoDetailView:
+    name: Photo detail
+    group: Gallery
+    parent: ProfileView
+    flags: [edit_mode]
+    states:
+      - Paging through photos
+      - Zoomed (full screen)
+      - Editing (edit_mode flag)
+      - Editing, holding to see the original
+
+  PreviewAsSheetView:
+    name: Preview as…
+    group: Sharing
+    note: Pick "a fellow human" (in-app verification page) or "an unknown internet lurker" (the live public web page).
+
+  PhotoVerificationView:
+    name: Verification page (in app)
+    group: Sharing
+    same_as: {web: "/[photoId]"}
+    shot_note: The screenshot shows its not-found state. It reads the photo from the server, and the screenshot run has no signed-in session.
+    states:
+      - Photo
+      - Frosted proof (tap the photo)
+      - Demo account disclaimer
+
+  PhotoVerificationInfoSheet:
+    name: Learn more
+    group: Sharing
+
+  ReportPhotoSheet:
+    name: Report photo
+    group: Sharing
+
+  WebPreviewView:
+    name: Web page
+    group: Sharing
+    note: A web view. Opened for the photo's public page (Preview as an unknown internet lurker) and for Feedback (Featurebase).
+    no_screenshot: A web page
+
+  ShareSheetView:
+    name: Share
+    group: Sharing
+    note: Instagram, Reddit, X, Facebook, Messages, and the link itself (tap to copy). Reddit and X leave the app for their composers.
+
+  ShareInstructionsSheetView:
+    name: Paste the link
+    group: Sharing
+    note: Before Instagram and Facebook, which won't take caption text.
+
+  ActivityView:
+    name: iOS share sheet
+    group: Sharing
+    note: The system share sheet, with just the image. Not our UI.
+    no_screenshot: iOS share sheet
+
+  MessageComposeView:
+    name: Messages composer
+    group: Sharing
+    note: The system Messages composer with the link filled in. Not our UI.
+    no_screenshot: iOS Messages composer
+
+  SettingsView:
+    name: Settings
+    group: Settings
+
+  ProfileSettingsView:
+    name: Profile settings
+    group: Settings
+    flags: [identity_verification_settings]
+
+  PhotoSettingsView:
+    name: Photo settings
+    group: Settings
+
+  AccountSettingsView:
+    name: Account settings
+    group: Settings
+    note: Delete your account is hidden for the demo account.
+
+  EditUsernameSheet:
+    name: Edit username
+    group: Settings
+
+  VerificationStatusSheet:
+    name: Verification status
+    group: Settings
+
+  VerifiedNameSheet:
+    name: Full name
+    group: Settings
+
+  PrivacyEditSheet:
+    name: Privacy
+    group: Settings
+
+  DeleteAccountConfirmationSheet:
+    name: Delete your account?
+    group: Settings
+    no_screenshot: It's private to AccountSettingsView.swift, so the screenshot test can't build it
+
+  DeveloperMenuView:
+    name: Developer menu
+    group: Developer
+    note: Admins only. Shake the phone.
+
+  DeveloperToolsView:
+    name: Developer tools
+    group: Developer
+
+  FeatureFlagsView:
+    name: Feature flags
+    group: Developer
+
+  FlowTriggersView:
+    name: Flow triggers
+    group: Developer
+
+  DesignSystemStyleguide:
+    name: Design system styleguide
+    group: Developer
+
+links:
+  - match: {from: RootView, to: FaceIDGateView}
+    condition: Signed in, Face ID not yet passed since launch
+
+  - match: {from: RootView, to: MainTabView}
+    condition: Signed in and onboarded
+
+  - match: {from: RootView, to: OnboardingFlowView}
+    condition: Signed out, or onboarding not finished
+
+  - match: {from: RootView, to: PhotoVerificationView}
+    kind: deeplink
+    trigger: thehumaninternet://photo/{id}
+    condition: A photo link, once the Face ID gate has passed
+
+  - match: {from: RootView, to: DeveloperMenuView}
+    trigger: Shake (admins only)
+
+  - match: {from: OnboardingFlowView, to: IdentityVerificationView}
+    condition: Only while identity_verification_onboarding is on
+
+  - match: {from: ProfileSettingsView, to: IdentityVerificationView}
+    condition: Only while unverified and identity_verification_settings is on
+
+  - match: {from: ProfileSettingsView, to: VerifiedNameSheet}
+    condition: Only once verified
+
+  - match: {from: CameraCaptureView, to: CongratsSheetView}
+    condition: After the first photo
+
+  - match: {from: CameraCaptureView, to: PhotoDetailView}
+    trigger: The last-photo thumbnail
+
+  - match: {from: ShareSheetView, to: MessageComposeView}
+    trigger: Messages
+
+  - match: {from: ShareSheetView, to: ShareInstructionsSheetView}
+    trigger: Instagram or Facebook
+
+  - match: {from: ShareSheetView, to: ActivityView}
+    trigger: Continue on Paste the link, or Messages where texting isn't available
+
+  - match: {from: SettingsView, to: WebPreviewView}
+    trigger: Feedback
+
+  - match: {from: PhotoDetailView, to: WebPreviewView}
+    trigger: Preview as an unknown internet lurker
+
+  - match: {from: PhotoDetailView, to: PhotoVerificationView}
+    trigger: Preview as a fellow human
+
+  - add:
+      from: RootView
+      to: Loading
+      kind: root
+      condition: Restoring the session, or entering the demo account
+
+  - add:
+      from: RootView
+      to: OnboardingFlowView
+      kind: deeplink
+      trigger: thehumaninternet://demo
+      condition: Signs into the shared demo account and starts at Choose a username

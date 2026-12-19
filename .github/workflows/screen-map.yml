@@ -1,0 +1,116 @@
+name: Screen map
+
+# Rebuilds the screen map (tools/screen-map) from the code, so it never
+# drifts from what's on main.
+#
+#   pull_request  check: runs the extractor's tests and the extractor itself,
+#                 and fails if it meets a presentation pattern it doesn't
+#                 understand. Ubuntu, no secrets, nothing published.
+#   push to main  publish: renders every screen in the Simulator, builds the
+#                 map page, uploads it as the `screen-map` artifact (the web
+#                 repo's combined map pulls it from there) and, once GitHub
+#                 Pages is on for this repo, deploys it there.
+#
+# No secrets are used anywhere in this workflow, and none may be added: it
+# runs on pull requests, and this repo is public. Screenshots use fixture
+# data built inside the test (ScreenMapSnapshotTests), never a real account.
+
+on:
+  pull_request:
+    paths:
+      - "the-human-internet/the-human-internet/**"
+      - "the-human-internet/the-human-internetTests/ScreenMapSnapshotTests.swift"
+      - "tools/screen-map/**"
+      - ".github/workflows/screen-map.yml"
+  push:
+    branches: [main]
+    paths:
+      - "the-human-internet/the-human-internet/**"
+      - "the-human-internet/the-human-internetTests/ScreenMapSnapshotTests.swift"
+      - "tools/screen-map/**"
+      - ".github/workflows/screen-map.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screen-map-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r tools/screen-map/requirements.txt
+      - name: Extractor tests
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # The tests that pin the real app's links run only when a pull
+          # request changes the extractor itself. A pull request that only
+          # adds a screen must not need a hand edit: the map follows the code.
+          if [ "$EVENT" != pull_request ] || git diff --quiet "origin/$BASE_REF...HEAD" -- tools/screen-map; then
+            export SCREEN_MAP_SKIP_PIN=1
+          fi
+          python -m unittest discover tools/screen-map -v
+      - name: Extract the map
+        run: python tools/screen-map/build.py --check
+
+  publish:
+    needs: check
+    if: github.event_name != 'pull_request' && github.repository == 'MarinaaaaT/the-human-internet-app'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -switch /Applications/Xcode_26.3.app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r tools/screen-map/requirements.txt
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('the-human-internet/the-human-internet.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+      - name: Render screenshots
+        run: tools/screen-map/snapshot-ios.sh "$RUNNER_TEMP/ios-screens"
+      - name: Build the map
+        run: python tools/screen-map/build.py --screens "$RUNNER_TEMP/ios-screens" --out "$RUNNER_TEMP/screen-map"
+      - name: Upload the map
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-map
+          path: ${{ runner.temp }}/screen-map
+          retention-days: 90
+      - name: Upload for GitHub Pages
+        if: vars.SCREEN_MAP_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/screen-map
+
+  deploy:
+    needs: publish
+    if: vars.SCREEN_MAP_PAGES == 'true' && github.event_name != 'pull_request' && github.repository == 'MarinaaaaT/the-human-internet-app'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
